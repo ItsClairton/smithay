@@ -576,6 +576,7 @@ struct DmabufGlobalState {
 pub struct DmabufState {
     /// Globals managed by the dmabuf handler.
     globals: HashMap<usize, DmabufGlobalState>,
+    max_version: Option<u32>,
 }
 
 impl DmabufState {
@@ -584,7 +585,17 @@ impl DmabufState {
     pub fn new() -> DmabufState {
         DmabufState {
             globals: HashMap::new(),
+            max_version: None,
         }
+    }
+
+    /// Limits the version advertised by globals created afterwards.
+    ///
+    /// Some clients bind the version a compositor advertises whatever version they implement, and
+    /// GTK before 4.20 needs the `main_device` event that version 6 no longer sends. Capping the
+    /// version at 5 keeps such clients working.
+    pub fn set_max_version(&mut self, version: u32) {
+        self.max_version = Some(version);
     }
 
     /// Creates a dmabuf global with the specified supported formats.
@@ -714,6 +725,7 @@ impl DmabufState {
 
         let formats = Arc::new(formats);
         let version = if default_feedback.is_some() { 6 } else { 3 };
+        let version = self.max_version.map_or(version, |max| version.min(max));
 
         let known_default_feedbacks = Arc::new(Mutex::new(Vec::new()));
         let default_feedback = default_feedback.map(|f| Arc::new(Mutex::new(f.clone())));
