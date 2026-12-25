@@ -153,7 +153,7 @@ const VERSION: u32 = 1;
 #[derive(Debug, Clone)]
 pub struct XWaylandShellState {
     global: GlobalId,
-    by_serial: HashMap<u64, WlSurface>,
+    by_serial: HashMap<(XwmId, u64), WlSurface>,
 }
 
 impl XWaylandShellState {
@@ -178,9 +178,11 @@ impl XWaylandShellState {
         self.global.clone()
     }
 
-    /// Retrieves the surface for a given serial.
-    pub fn surface_for_serial(&self, serial: u64) -> Option<WlSurface> {
-        self.by_serial.get(&serial).cloned()
+    /// Retrieves the surface for a given serial of an Xwayland instance.
+    ///
+    /// Every instance counts its serials from the start, so a serial alone does not name a surface.
+    pub fn surface_for_serial(&self, xwm: XwmId, serial: u64) -> Option<WlSurface> {
+        self.by_serial.get(&(xwm, serial)).cloned()
     }
 }
 
@@ -331,8 +333,9 @@ fn serial_commit_hook<D: XWaylandShellHandler + XwmHandler + SeatHandler + 'stat
             if let Some(xwm_id) = client
                 .get_data::<XWaylandClientData>()
                 .and_then(|data| data.user_data().get::<XwmId>())
+                .copied()
             {
-                let xwm = XwmHandler::xwm_state(state, *xwm_id);
+                let xwm = XwmHandler::xwm_state(state, xwm_id);
 
                 // This handles the case that the serial was set on the X11
                 // window before surface. To handle the other case, we look for
@@ -352,7 +355,7 @@ fn serial_commit_hook<D: XWaylandShellHandler + XwmHandler + SeatHandler + 'stat
 
                         xsurface.set_wl_surface(state, Some(surface.clone()));
 
-                        XWaylandShellHandler::surface_associated(state, *xwm_id, surface.clone(), xsurface);
+                        XWaylandShellHandler::surface_associated(state, xwm_id, surface.clone(), xsurface);
                     } else {
                         warn!(
                             window,
@@ -364,12 +367,12 @@ fn serial_commit_hook<D: XWaylandShellHandler + XwmHandler + SeatHandler + 'stat
                     // this is necessary for the atom-handler to look up the matching surface
                     XWaylandShellHandler::xwayland_shell_state(state)
                         .by_serial
-                        .insert(serial, surface.clone());
+                        .insert((xwm_id, serial), surface.clone());
 
                     compositor::add_destruction_hook::<D, _>(surface, move |state, _| {
                         XWaylandShellHandler::xwayland_shell_state(state)
                             .by_serial
-                            .remove(&serial);
+                            .remove(&(xwm_id, serial));
                     });
                 }
             }
