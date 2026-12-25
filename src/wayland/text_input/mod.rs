@@ -52,7 +52,10 @@ use wayland_protocols::wp::text_input::zv3::server::{
     zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
     zwp_text_input_v3::{ContentHint, ContentPurpose, ZwpTextInputV3},
 };
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, backend::GlobalId};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, backend::GlobalId,
+    protocol::wl_surface::WlSurface,
+};
 
 use crate::{
     input::{Seat, SeatHandler},
@@ -70,11 +73,13 @@ mod text_input_handle;
 
 /// Hooks for text input activation
 pub trait TextInputActivation {
-    /// Code to run after text input is activated
-    fn activated(&mut self, _content_type: Option<(ContentHint, ContentPurpose)>) {}
+    /// Code to run after the text input of the focused `_surface` is activated
+    fn activated(&mut self, _surface: &WlSurface, _content_type: Option<(ContentHint, ContentPurpose)>) {}
 
-    /// Code to run after text input is deactivated
-    fn deactivated(&mut self) {}
+    /// Code to run after the text input of the focused `_surface` is deactivated
+    ///
+    /// `_surface` is `None` when the seat lost its focus before.
+    fn deactivated(&mut self, _surface: Option<&WlSurface>) {}
 }
 
 /// Extends [Seat] with text input functionality

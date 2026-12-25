@@ -308,14 +308,14 @@ where
                         // Drop the guard before calling to other subsystem.
                         drop(guard);
                         self.input_method_handle.activate_input_method(state, &focus);
-                        state.activated(new_state.content_type);
+                        state.activated(&focus, new_state.content_type);
                     }
                     Some(false) => {
                         *active_text_input_id = None;
                         // Drop the guard before calling to other subsystem.
                         drop(guard);
                         self.input_method_handle.deactivate_input_method(state);
-                        state.deactivated();
+                        state.deactivated(Some(&focus));
                         return;
                     }
                     None => {
@@ -385,7 +385,8 @@ where
 
         if deactivate_im {
             self.input_method_handle.deactivate_input_method(state);
-            state.deactivated();
+            let focus = self.handle.focus();
+            state.deactivated(focus.as_ref());
         }
     }
 }
