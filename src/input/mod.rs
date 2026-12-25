@@ -370,6 +370,13 @@ impl<D: SeatHandler> SeatState<D> {
 
         Seat { arc }
     }
+
+    /// Forget a seat, so it is dropped with its last handle.
+    ///
+    /// The global of a `wl_seat` is not removed with it, see [`Seat::global`].
+    pub fn remove_seat(&mut self, seat: &Seat<D>) {
+        self.seats.retain(|known| known != seat);
+    }
 }
 
 impl<D: SeatHandler + 'static> Seat<D> {
