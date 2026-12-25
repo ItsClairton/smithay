@@ -1,6 +1,9 @@
 use std::{
     io::{Read, Write},
-    os::unix::net::UnixStream,
+    os::{
+        fd::{AsFd, BorrowedFd},
+        unix::net::UnixStream,
+    },
 };
 
 use tracing::{debug, info, warn};
@@ -42,6 +45,39 @@ pub(crate) fn prepare_x11_sockets(
         std::io::ErrorKind::AddrInUse,
         "Could not find a free socket for the XServer.",
     ))
+}
+
+/// An X11 display whose number and sockets are taken while no server runs on it yet.
+///
+/// Clients can already connect and wait: poll [`sockets`](Self::sockets) for readability and start
+/// Xwayland with [`XWayland::spawn_on`](super::XWayland::spawn_on) once one does. Dropping it frees
+/// the display.
+#[derive(Debug)]
+pub struct X11Display {
+    pub(crate) lock: X11Lock,
+    pub(crate) sockets: Vec<UnixStream>,
+}
+
+impl X11Display {
+    /// Take `display`, or the first free one when `None`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no display is free or its sockets cannot be opened.
+    pub fn reserve(display: Option<u32>, open_abstract_socket: bool) -> std::io::Result<Self> {
+        let (lock, sockets) = prepare_x11_sockets(display, open_abstract_socket)?;
+        Ok(Self { lock, sockets })
+    }
+
+    /// The number of the display.
+    pub fn display_number(&self) -> u32 {
+        self.lock.display_number()
+    }
+
+    /// The listening sockets of the display.
+    pub fn sockets(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
+        self.sockets.iter().map(|socket| socket.as_fd())
+    }
 }
 
 #[derive(Debug)]
@@ -179,6 +215,6 @@ fn open_socket(addr: SocketAddrUnix) -> rustix::io::Result<UnixStream> {
     )?;
     // bind it to requested address
     rustix::net::bind(&fd, &addr)?;
-    rustix::net::listen(&fd, 1)?;
+    rustix::net::listen(&fd, 128)?;
     Ok(UnixStream::from(fd))
 }

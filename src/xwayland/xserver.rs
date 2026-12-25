@@ -18,7 +18,7 @@ use wayland_server::{Client, DisplayHandle};
 
 use crate::{utils::user_data::UserDataMap, wayland::compositor::CompositorClientState};
 
-use super::x11_sockets::{X11Lock, prepare_x11_sockets};
+use super::x11_sockets::{X11Display, X11Lock};
 
 /// A handle to a running XWayland process. Using XWayland as an xserver for
 /// X11-based clients requires two connections: one wayland socket, where
@@ -136,10 +136,9 @@ impl XWayland {
     {
         Self::spawn_inner(
             dh,
-            display,
+            X11Display::reserve(display.into(), open_abstract_socket)?,
             envs,
             extra_args,
-            open_abstract_socket,
             stdout,
             stderr,
             user_data,
@@ -180,10 +179,9 @@ impl XWayland {
     {
         Self::spawn_inner(
             dh,
-            display,
+            X11Display::reserve(display.into(), open_abstract_socket)?,
             envs,
             extra_args,
-            open_abstract_socket,
             stdout,
             stderr,
             user_data,
@@ -191,13 +189,43 @@ impl XWayland {
         )
     }
 
+    /// Spawns an XWayland server instance on a display taken before with
+    /// [`X11Display::reserve`], serving the clients that already wait on its
+    /// sockets.
+    ///
+    /// The other arguments and the return value are the same as for
+    /// [`spawn`](Self::spawn).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `Xwayland` cannot be started, or its client cannot
+    /// be added to the display.
+    pub fn spawn_on<K, V, I, A, AI, F>(
+        dh: &DisplayHandle,
+        display: X11Display,
+        envs: I,
+        extra_args: AI,
+        stdout: impl Into<std::process::Stdio>,
+        stderr: impl Into<std::process::Stdio>,
+        user_data: F,
+    ) -> std::io::Result<(Self, Client)>
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: AsRef<OsStr>,
+        V: AsRef<OsStr>,
+        AI: IntoIterator<Item = A>,
+        A: AsRef<OsStr>,
+        F: FnOnce(&UserDataMap),
+    {
+        Self::spawn_inner(dh, display, envs, extra_args, stdout, stderr, user_data, true)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn spawn_inner<K, V, I, A, AI, F>(
         dh: &DisplayHandle,
-        display: impl Into<Option<u32>>,
+        display: X11Display,
         envs: I,
         extra_args: AI,
-        open_abstract_socket: bool,
         stdout: impl Into<std::process::Stdio>,
         stderr: impl Into<std::process::Stdio>,
         user_data: F,
@@ -214,7 +242,10 @@ impl XWayland {
         let (x_wm_x11, x_wm_me) = UnixStream::pair()?;
         let (wl_x11, wl_me) = UnixStream::pair()?;
 
-        let (lock, listen_sockets) = prepare_x11_sockets(display.into(), open_abstract_socket)?;
+        let X11Display {
+            lock,
+            sockets: listen_sockets,
+        } = display;
         let display_number = lock.display_number();
 
         // XWayland writes the the display number and a newline to this pipe when it's ready.
